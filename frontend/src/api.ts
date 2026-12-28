@@ -1,6 +1,6 @@
 import { auth, authReady } from "./firebase";
 
-export const API_BASE = import.meta.env.VITE_API_URL || "/api";
+export const API_BASE = (import.meta.env.VITE_API_URL || "/api").trim().replace(/\/+$/, "");
 const BASE = API_BASE;
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -16,18 +16,23 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     throw new Error("Please sign in again");
   }
 
-  const token = await current.getIdToken();
+  const send = (token: string) =>
+    fetch(`${BASE}${path}`, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        ...options.headers,
+      },
+    }).catch(() => {
+      throw new Error("Server se connect nahi ho paya. Ek minute baad dobara try karo.");
+    });
 
-  const res = await fetch(`${BASE}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      ...options.headers,
-    },
-  });
+  let res = await send(await current.getIdToken());
+  if (res.status === 401) res = await send(await current.getIdToken(true));
 
-  if (res.status === 401) {
+  // Login handles its own failure, so a reload there would hide the error.
+  if (res.status === 401 && path !== "/auth/session") {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     await auth.signOut();

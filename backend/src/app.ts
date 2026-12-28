@@ -32,12 +32,18 @@ const app = express();
 app.use(helmet());
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
   .split(",")
-  .map((o) => o.trim());
+  .map((o) => o.trim().replace(/\/+$/, ""));
+
+// Every Vercel deployment gets its own URL; accept all of this account's.
+const vercelDeployment =
+  /^https:\/\/[a-z0-9-]+-bhavy1907-7852s-projects\.vercel\.app$/;
 
 app.use(
   cors({
     origin: (origin, cb) =>
-      !origin || allowedOrigins.includes(origin)
+      !origin ||
+      allowedOrigins.includes(origin) ||
+      vercelDeployment.test(origin)
         ? cb(null, true)
         : cb(new Error("Not allowed by CORS")),
     credentials: true,
