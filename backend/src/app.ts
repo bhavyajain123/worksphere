@@ -30,7 +30,7 @@ import billingRoutes from "./routes/billing.routes";
 const app = express();
 
 app.use(helmet());
-const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+const allowedOrigins = `${process.env.CLIENT_URL || "http://localhost:5173"},https://worksphere-olive.vercel.app`
   .split(",")
   .map((o) => o.trim().replace(/\/+$/, ""));
 
