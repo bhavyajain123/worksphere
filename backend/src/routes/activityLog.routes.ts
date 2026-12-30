@@ -5,11 +5,10 @@ import {
   getActivityLogById,
 } from "../controllers/activityLog.controller";
 import { authenticateToken } from "../middleware/auth";
-import { authorizeRoles } from "../middleware/authorizeRoles";
 
 const router = Router();
 
-router.use(authenticateToken, authorizeRoles("admin"));
+router.use(authenticateToken);
 
 router.get("/", listActivityLogs);
 router.get("/:id", getActivityLogById);

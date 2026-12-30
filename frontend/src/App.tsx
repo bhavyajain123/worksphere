@@ -16,8 +16,8 @@ import type { Project, Task, TaskStatus } from "./types";
 import { api, API_BASE } from "./api";
 import ProPaymentModal from "./ProPaymentModal";
 import Login from "./Login";
-import { signOut } from "firebase/auth";
-import { auth } from "./firebase";
+import { onAuthStateChanged, signOut } from "firebase/auth";
+import { auth, authReady } from "./firebase";
 import PaymentRequestsPage from "./PaymentRequestsPage";
 
 import { toList, toProject, toTask, statusToApi, initialsOf } from "./mappers";
@@ -145,6 +145,7 @@ function Dashboard() {
 const [tasks, setTasks] = useState<Task[]>([]);
 const [teams, setTeams] = useState<any[]>([]);
 const [unread, setUnread] = useState(0);
+const [loadError, setLoadError] = useState("");
 
 const loadUnread = async () => {
   try {
@@ -175,7 +176,6 @@ const [commandIndex, setCommandIndex] = useState(0);
   const activeWs = workspaces.find((w) => String(w._id) === activeWorkspaceId) ?? workspaces[0];
   const activeWorkspace: string = activeWs?.name ?? "Workspace";
     const isPro = activeWs?.plan === "pro";
-    console.log("activeWs:", activeWs, "id:", activeWs?._id, "len:", String(activeWs?._id).length);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState("All tasks");
   const [toast, setToast] = useState("");
@@ -188,12 +188,17 @@ useEffect(() => {
   document.documentElement.setAttribute("data-theme", theme);
   localStorage.setItem("theme", theme);
 }, [theme]);
- const [profileName, setProfileName] = useState(currentUser.name || "Ayush Sharma");
+ const [profileName, setProfileName] = useState(currentUser.name || "User");
 
 
   const wsProjects = useMemo(
-    () => (activeWs ? projects.filter((p) => p.workspaceId === String(activeWs._id)) : projects),
-    [projects, activeWs]
+    () => {
+      if (!activeWs) return projects;
+      // Projects outside the user's workspaces would otherwise never show.
+      const known = new Set(workspaces.map((w) => String(w._id)));
+      return projects.filter((p) => p.workspaceId === String(activeWs._id) || !p.workspaceId || !known.has(p.workspaceId));
+    },
+    [projects, activeWs, workspaces]
   );
   const wsTasks = useMemo(() => {
     const ids = new Set(wsProjects.map((p) => String(p.id)));
@@ -226,8 +231,9 @@ const loadData = async () => {
     });
     setProjects(mappedProjects);
     setTasks(mappedTasks);
-  } catch (err) {
+  } catch (err: any) {
     console.error(err);
+    setLoadError(err.message || "Could not load your data");
   }
 };
 
@@ -235,8 +241,9 @@ const loadTeams = async () => {
   try {
     const res = await api<any>("/teams");
     setTeams(toList(res));
-  } catch (err) {
+  } catch (err: any) {
     console.error(err);
+    setLoadError(err.message || "Could not load your data");
   }
 };
 
@@ -244,18 +251,24 @@ const loadWorkspaces = async () => {
   try {
     const res = await api<any>("/workspaces");
     setWorkspaces(res.workspaces ?? toList(res));
-  } catch (err) {
+  } catch (err: any) {
     console.error(err);
+    setLoadError(err.message || "Could not load your data");
   }
 
 };
 
 
-useEffect(() => {
-    loadData();
+const loadAll = () => {
+  setLoadError("");
+  loadData();
   loadTeams();
   loadWorkspaces();
   loadUnread();
+};
+
+useEffect(() => {
+  loadAll();
   const timer = window.setInterval(loadUnread, 30000);
   return () => window.clearInterval(timer);
 }, []);
@@ -494,7 +507,7 @@ const renderPage = () => {
     case "My Tasks":
       return <TasksPage tasks={filteredTasks} filter={taskFilter} setFilter={setTaskFilter} onCreate={() => setShowTaskModal(true)} onStatus={changeTaskStatus} onEdit={editTask} onDelete={deleteTask} />;
     case "Team":
-      return <TeamPage members={members} teams={teams} workspaceName={activeWorkspace} workspaceMembers={activeWs?.members ?? []} workspaceId={activeWs?._id ? String(activeWs._id) : undefined} canManageMembers={["admin", "manager"].includes(String(currentUser.role))} onCreateTeam={createTeam} onMessage={() => setPage("Messages")} onNotify={notify} />;
+      return <TeamPage members={members} teams={teams} workspaceName={activeWorkspace} workspaceMembers={activeWs?.members ?? []} workspaceId={activeWs?._id ? String(activeWs._id) : undefined} canManageMembers={currentUser.role === "admin" || String(activeWs?.owner?._id ?? activeWs?.owner ?? "") === String(currentUser.id)} onMembersChanged={loadWorkspaces} onCreateTeam={createTeam} onMessage={() => setPage("Messages")} onNotify={notify} />;
     case "Messages":
       return <MessagesPage teams={teams} currentUser={currentUser} onNotify={notify} />;
     case "Timesheets":
@@ -527,7 +540,7 @@ const renderPage = () => {
     case "Workload":
       return <WorkloadPage tasks={wsTasks} workspaceMembers={activeWs?.members ?? []} />;
     case "Clients":
-      return <ClientsPage currentUser={currentUser} onNotify={notify} />;
+      return <ClientsPage onNotify={notify} />;
     case "Templates":
       return <TemplatesPage currentUser={currentUser} onNotify={notify} onTasksCreated={loadData} />;
     case "Assets":
@@ -786,7 +799,13 @@ const renderPage = () => {
           </div>
         </header>
 
-        <div className="page-content">{renderPage()}</div>
+        <div className="page-content">
+          {loadError && <div className="auth-message auth-error" style={{ marginBottom: 16 }}>
+            <AlertCircle size={16} /> <span>{loadError}</span>
+            <button type="button" className="text-button" onClick={loadAll}>Try again</button>
+          </div>}
+          {renderPage()}
+        </div>
         <footer className="app-footer"><span>© 2026 WorkSphere</span><span><span className="live-dot" /> All systems operational</span><span>Made for teams that move work forward.</span></footer>
       </main>
 
@@ -2771,7 +2790,10 @@ function MilestonesPage({ projects, currentUser, onNotify }: { projects: Project
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const canManage = ["admin", "manager"].includes(String(currentUser.role));
+  const isLead = ["admin", "manager"].includes(String(currentUser.role));
+  const manageable = isLead ? projects : projects.filter((p) => p.ownerId === String(currentUser.id));
+  const canManage = manageable.length > 0;
+  const canEdit = (m: any) => manageable.some((p) => String(p.id) === String(m.project?._id ?? m.project));
 
   const load = async () => {
     try {
@@ -2839,7 +2861,7 @@ function MilestonesPage({ projects, currentUser, onNotify }: { projects: Project
   const pretty = (s: string) => capitalize(String(s || "").replace(/[-_]/g, " "));
 
   return <>
-    <SectionTitle title="Project milestones" subtitle="Keep important delivery checkpoints visible and accountable." action={canManage ? <button className="button button-primary" onClick={() => setShowForm(true)} disabled={projects.length === 0}><Plus size={16} /> Add milestone</button> : undefined} />
+    <SectionTitle title="Project milestones" subtitle="Keep important delivery checkpoints visible and accountable." action={canManage ? <button className="button button-primary" onClick={() => setShowForm(true)}><Plus size={16} /> Add milestone</button> : undefined} />
     <div className="stats-grid">
       <StatCard label="Open milestones" value={String(upcoming)} change="Not completed yet" icon={<Flag size={19} />} tone="purple" />
       <StatCard label="Completed" value={String(completed)} change="Delivered" icon={<CheckCircle2 size={19} />} tone="green" />
@@ -2854,20 +2876,20 @@ function MilestonesPage({ projects, currentUser, onNotify }: { projects: Project
           <td><strong>{m.title}</strong>{m.description ? <><br /><small>{m.description}</small></> : null}</td>
           <td>{m.project?.name ?? "—"}</td>
           <td>{m.dueDate ? fmtUtc(m.dueDate) : "—"}</td>
-          <td>{canManage
+          <td>{canEdit(m)
             ? <select className="select-button" value={m.status} onChange={(event) => changeStatus(m._id, event.target.value)}>
                 <option value="upcoming">Upcoming</option><option value="in-progress">In progress</option><option value="completed">Completed</option><option value="at-risk">At risk</option>
               </select>
             : <StatusPill>{pretty(m.status)}</StatusPill>}</td>
-          {canManage && <td><button className="text-button" onClick={() => remove(m)}>Delete</button></td>}
+          {canManage && <td>{canEdit(m) && <button className="text-button" onClick={() => remove(m)}>Delete</button>}</td>}
         </tr>)}
       </tbody></table>
-      {!loading && visible.length === 0 && <EmptyState icon={<Flag />} title="No milestones yet" text="Add a milestone to track a delivery checkpoint." />}
+      {!loading && visible.length === 0 && <EmptyState icon={<Flag />} title="No milestones yet" text={canManage ? "Add a milestone to track a delivery checkpoint." : "Create a project first, then add its milestones."} />}
       </div>
     </section>
     {showForm && <Modal title="Add milestone" subtitle="Create a checkpoint for a project." onClose={() => setShowForm(false)}>
       <form className="modal-form" onSubmit={submit}>
-        <label>Project<select name="project" required>{projects.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}</select></label>
+        <label>Project<select name="project" required>{manageable.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}</select></label>
         <label>Title<input name="title" placeholder="e.g. Beta release" required minLength={3} autoFocus /></label>
         <label>Description<textarea name="description" rows={2} placeholder="Optional details" /></label>
         <div className="form-grid">
@@ -2880,15 +2902,13 @@ function MilestonesPage({ projects, currentUser, onNotify }: { projects: Project
   </>;
 }
 
-function ClientsPage({ currentUser, onNotify }: { currentUser: any; onNotify: (text: string) => void }) {
+function ClientsPage({ onNotify }: { onNotify: (text: string) => void }) {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [query, setQuery] = useState("");
-  const canManage = ["admin", "manager"].includes(String(currentUser.role));
 
   const load = async () => {
-    if (!canManage) { setLoading(false); return; }
     try {
       const res = await api<any>("/clients");
       setItems(res.clients ?? toList(res));
@@ -2947,13 +2967,6 @@ function ClientsPage({ currentUser, onNotify }: { currentUser: any; onNotify: (t
   const visible = items.filter((c) => `${c.name} ${c.contactName} ${c.email}`.toLowerCase().includes(query.toLowerCase()));
   const count = (s: string) => items.filter((c) => c.status === s).length;
 
-  if (!canManage) {
-    return <>
-      <SectionTitle title="Client directory" subtitle="Keep client contacts, engagement health, and account ownership together." />
-      <EmptyState icon={<LockKeyhole />} title="Admins and managers only" text="Client details are visible only to admins and managers." />
-    </>;
-  }
-
   return <>
     <SectionTitle title="Client directory" subtitle="Keep client contacts, engagement health, and account ownership together." action={<button className="button button-primary" onClick={() => setShowForm(true)}><Plus size={16} /> Add client</button>} />
     <div className="stats-grid">
@@ -3010,7 +3023,7 @@ function TemplatesPage({ currentUser, onNotify, onTasksCreated }: { currentUser:
   const [showForm, setShowForm] = useState(false);
   const [showAi, setShowAi] = useState(false);
   const [query, setQuery] = useState("");
-  const canManage = ["admin", "manager"].includes(String(currentUser.role));
+  const isLead = ["admin", "manager"].includes(String(currentUser.role));
 
   const load = async () => {
     try {
@@ -3067,7 +3080,7 @@ function TemplatesPage({ currentUser, onNotify, onTasksCreated }: { currentUser:
   const totalTasks = items.reduce((sum, t) => sum + (t.tasks?.length || 0), 0);
 
   return <>
-    <SectionTitle title="Project templates" subtitle="Start faster with repeatable project plans and task checklists." action={canManage ? <div style={{ display: "flex", gap: 10 }}><button className="button button-secondary" onClick={() => setShowAi(true)}><Sparkles size={16} /> Generate with AI</button><button className="button button-primary" onClick={() => setShowForm(true)}><Plus size={16} /> Create template</button></div> : undefined} />
+    <SectionTitle title="Project templates" subtitle="Start faster with repeatable project plans and task checklists." action={<div style={{ display: "flex", gap: 10 }}><button className="button button-secondary" onClick={() => setShowAi(true)}><Sparkles size={16} /> Generate with AI</button><button className="button button-primary" onClick={() => setShowForm(true)}><Plus size={16} /> Create template</button></div>} />
     <div className="stats-grid">
       <StatCard label="Total templates" value={String(items.length)} change="In your library" icon={<Layers3 size={19} />} tone="purple" />
       <StatCard label="Categories" value={String(categories)} change="Template groups" icon={<FolderKanban size={19} />} tone="blue" />
@@ -3077,14 +3090,14 @@ function TemplatesPage({ currentUser, onNotify, onTasksCreated }: { currentUser:
       <div className="panel-heading"><div><h3>Templates</h3><p>Reusable plans and checklists</p></div></div>
       <div className="table-toolbar"><label className="global-search table-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search templates..." /></label></div>
       <div className="table-scroll"><table className="data-table"><thead><tr>
-        <th>Template</th><th>Category</th><th>Tasks</th><th>Created</th>{canManage && <th>Actions</th>}
+        <th>Template</th><th>Category</th><th>Tasks</th><th>Created</th><th>Actions</th>
       </tr></thead><tbody>
         {visible.map((t) => <tr key={t._id}>
           <td><strong>{t.name}</strong>{t.description ? <><br /><small>{t.description}</small></> : null}</td>
           <td>{t.category || "—"}</td>
           <td>{(t.tasks || []).length ? (t.tasks as any[]).slice(0, 3).map((task: any) => task.title).join(", ") + ((t.tasks as any[]).length > 3 ? ` +${(t.tasks as any[]).length - 3} more` : "") : "—"}</td>
           <td>{t.createdAt ? new Date(t.createdAt).toLocaleDateString() : "—"}</td>
-          {canManage && <td><button className="text-button" onClick={() => remove(t)}>Delete</button></td>}
+          <td>{(isLead || String(t.createdBy) === String(currentUser.id)) && <button className="text-button" onClick={() => remove(t)}>Delete</button>}</td>
         </tr>)}
       </tbody></table>
       {!loading && visible.length === 0 && <EmptyState icon={<Layers3 />} title="No templates yet" text="Use Create template to add the first one." />}
@@ -3531,9 +3544,45 @@ function WorkloadPage({ tasks, workspaceMembers }: { tasks: Task[]; workspaceMem
 }
 
 function App() {
-  const [loggedIn, setLoggedIn] = useState(!!localStorage.getItem("token"));
-  if (!loggedIn) return <Login onLogin={() => setLoggedIn(true)} />;
-  return <Dashboard />;
+  // "checking" until Firebase says who is signed in, so an old saved session
+  // never opens an empty dashboard.
+  const [status, setStatus] = useState<"checking" | "out" | "in">("checking");
+  const [problem, setProblem] = useState("");
+
+  const openDashboard = async () => {
+    setProblem("");
+    try {
+      const data = await api<any>("/auth/session");
+      localStorage.setItem("user", JSON.stringify(data.user));
+      setStatus("in");
+    } catch (err: any) {
+      if (auth.currentUser) setProblem(err.message || "Could not load your account");
+      else setStatus("out");
+    }
+  };
+
+  useEffect(() => {
+    authReady.then(() => {
+      if (auth.currentUser?.emailVerified) openDashboard();
+      else setStatus("out");
+    });
+    // Signing out, also in another tab, brings back the login page.
+    return onAuthStateChanged(auth, (user) => {
+      if (!user) setStatus((current) => (current === "in" ? "out" : current));
+    });
+  }, []);
+
+  if (status === "in") return <Dashboard />;
+  if (status === "out") return <Login onLogin={() => setStatus("in")} />;
+
+  return <div className="auth-page"><div className="auth-card">
+    <h2 className="auth-title">{problem ? "Could not open WorkSphere" : "Opening WorkSphere..."}</h2>
+    <p className="auth-subtitle">{problem || "The free server can take up to a minute to start."}</p>
+    {problem && <div className="auth-form">
+      <button type="button" className="auth-submit" onClick={openDashboard}>Try again</button>
+      <button type="button" className="auth-link" onClick={() => signOut(auth).finally(() => setStatus("out"))}>Sign in with another account</button>
+    </div>}
+  </div></div>;
 }
 
 export default App;

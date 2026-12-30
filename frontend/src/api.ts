@@ -6,15 +6,9 @@ const BASE = API_BASE;
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   await authReady;
 
+  // App shows the login page as soon as Firebase reports no user.
   const current = auth.currentUser;
-  if (!current) {
-    if (localStorage.getItem("token") || localStorage.getItem("user")) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
-      window.location.reload();
-    }
-    throw new Error("Please sign in again");
-  }
+  if (!current) throw new Error("Please sign in again");
 
   const send = (token: string) =>
     fetch(`${BASE}${path}`, {
@@ -36,7 +30,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     await auth.signOut();
-    window.location.reload();
+    throw new Error("Please sign in again");
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

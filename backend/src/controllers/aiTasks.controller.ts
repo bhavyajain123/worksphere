@@ -14,7 +14,6 @@ const lastCall = new Map<string, number>();
 const COOLDOWN_MS = 5000;
 
 const isObjectId = (value: string) => mongoose.isValidObjectId(value);
-const canUseGenerator = (role: string) => role === "admin" || role === "manager";
 
 const generateSchema = z.object({
   description: z.string().trim().min(10).max(2000),
@@ -51,11 +50,6 @@ export async function generateTasks(req: AuthRequest, res: Response): Promise<vo
       res.status(401).json({ success: false, message: "Authentication required" });
       return;
     }
-    if (!canUseGenerator(req.user.role)) {
-      res.status(403).json({ success: false, message: "Sirf admin ya manager AI task generator use kar sakte hain" });
-      return;
-    }
-
     const parsed = generateSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, message: "Description kam se kam 10 letters ki likho, aur tasks ki ginti 3 se 15 ke beech rakho" });
@@ -136,11 +130,6 @@ export async function getProjectMembers(req: AuthRequest, res: Response): Promis
       res.status(401).json({ success: false, message: "Authentication required" });
       return;
     }
-    if (!canUseGenerator(req.user.role)) {
-      res.status(403).json({ success: false, message: "Not allowed" });
-      return;
-    }
-
     const projectId = req.params.projectId;
     if (typeof projectId !== "string" || !isObjectId(projectId)) {
       res.status(400).json({ success: false, message: "Invalid project ID" });
@@ -183,11 +172,6 @@ export async function createAiTasks(req: AuthRequest, res: Response): Promise<vo
       res.status(401).json({ success: false, message: "Authentication required" });
       return;
     }
-    if (!canUseGenerator(req.user.role)) {
-      res.status(403).json({ success: false, message: "Sirf admin ya manager tasks bana sakte hain" });
-      return;
-    }
-
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, message: "Invalid task data (har title 3 se 150 letters ka hona chahiye)" });

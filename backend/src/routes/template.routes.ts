@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { authenticateToken } from "../middleware/auth";
-import { authorizeRoles } from "../middleware/authorizeRoles";
 import {
   createTemplate,
   getTemplates,
@@ -15,8 +14,8 @@ router.use(authenticateToken);
 
 router.get("/", getTemplates);
 router.get("/:id", getTemplateById);
-router.post("/", authorizeRoles("admin", "manager"), createTemplate);
-router.patch("/:id", authorizeRoles("admin", "manager"), updateTemplate);
-router.delete("/:id", authorizeRoles("admin", "manager"), deleteTemplate);
+router.post("/", createTemplate);
+router.patch("/:id", updateTemplate);
+router.delete("/:id", deleteTemplate);
 
 export default router;

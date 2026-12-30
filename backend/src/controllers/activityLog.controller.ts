@@ -40,6 +40,9 @@ export async function listActivityLogs(
 
   const filter: Record<string, unknown> = {};
 
+  // Admins see everything, everyone else sees their own activity.
+  if (req.user!.role !== "admin") filter.actor = req.user!.id;
+
   if (entityType) filter.entityType = entityType;
   if (action) filter.action = action;
 
@@ -80,7 +83,10 @@ if (typeof id !== "string" || !/^[a-f\d]{24}$/i.test(id)) {
 }
 
 
-  const log = await ActivityLog.findById(id)
+  const log = await ActivityLog.findOne({
+    _id: id,
+    ...(req.user!.role !== "admin" ? { actor: req.user!.id } : {}),
+  })
     .populate("actor", "name email role")
     .lean();
 

@@ -19,6 +19,12 @@ const createSchema = z.object({
 
 const updateSchema = createSchema.partial();
 
+// Everyone can use the shared templates, but employees change only their own.
+const editable = (req: AuthRequest) => ({
+  _id: req.params.id,
+  ...(req.user!.role === "employee" ? { createdBy: req.user!.id } : {}),
+});
+
 export const createTemplate = async (req: AuthRequest, res: Response) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -49,7 +55,7 @@ export const updateTemplate = async (req: AuthRequest, res: Response) => {
   if (!parsed.success) {
     return res.status(400).json({ success: false, message: "Validation failed", errors: parsed.error.flatten() });
   }
-  const template = await Template.findByIdAndUpdate(req.params.id, parsed.data, { new: true });
+  const template = await Template.findOneAndUpdate(editable(req), parsed.data, { new: true });
   if (!template) return res.status(404).json({ success: false, message: "Template not found" });
   return res.json({ success: true, template });
 };
@@ -57,7 +63,7 @@ export const deleteTemplate = async (req: AuthRequest, res: Response) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(400).json({ success: false, message: "Invalid template id" });
   }
-  const template = await Template.findByIdAndDelete(req.params.id);
+  const template = await Template.findOneAndDelete(editable(req));
   if (!template) return res.status(404).json({ success: false, message: "Template not found" });
   return res.json({ success: true, message: "Template deleted" });
 };
