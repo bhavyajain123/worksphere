@@ -9,6 +9,7 @@ export type Project = {
   tasks: number;
   team: string[];
    workspaceId?: string;
+  ownerId?: string;
      apiStatus?: string;
   status: "On track" | "At risk" | "Completed";
 };

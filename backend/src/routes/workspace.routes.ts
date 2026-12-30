@@ -11,13 +11,12 @@ import {
   listWorkspaceTeams,
 } from "../controllers/workspace.controller";
 import { authenticateToken } from "../middleware/auth";
-import { authorizeRoles } from "../middleware/authorizeRoles";
 
 const router = Router();
 
 router.use(authenticateToken);
 
-router.post("/", authorizeRoles("admin", "manager"), createWorkspace);
+router.post("/", createWorkspace);
 router.get("/", listWorkspaces);
 router.get("/:id/projects", listWorkspaceProjects);
 router.get("/:id/teams", listWorkspaceTeams);

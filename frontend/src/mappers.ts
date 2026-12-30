@@ -58,6 +58,7 @@ export const toProject = (p: any, i: number): Project => ({
   id: String(p._id ?? p.id),
   workspaceId: p.workspace ? String(p.workspace?._id ?? p.workspace) : undefined,
     apiStatus: String(p.status ?? "planning"),
+  ownerId: p.owner ? String(p.owner?._id ?? p.owner) : undefined,
   name: p.name ?? "Untitled",
   description: p.description ?? "",
   color: colors[i % 4],

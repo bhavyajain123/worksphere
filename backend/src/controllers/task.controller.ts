@@ -176,7 +176,13 @@ export async function listTasks(req: AuthRequest, res: Response) {
     let allowedProjectIds: mongoose.Types.ObjectId[] | null = null;
 
     if (req.user!.role === "employee") {
-      filter.assignedTo = new mongoose.Types.ObjectId(req.user!.id);
+      // Their own tasks, plus every task in the projects they own.
+      const ownProjects = await Project.find({ owner: req.user!.id }).select("_id");
+
+      filter.$or = [
+        { assignedTo: new mongoose.Types.ObjectId(req.user!.id) },
+        { project: { $in: ownProjects.map((project) => project._id) } },
+      ];
     } else if (req.user!.role === "manager") {
 const projects = await Project.find({
   $or: [

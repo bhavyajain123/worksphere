@@ -123,4 +123,8 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+app.use((_req, res) => {
+  res.status(404).json({ success: false, message: "API route not found" });
+});
+
 export default app;

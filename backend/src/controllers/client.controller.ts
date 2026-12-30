@@ -4,7 +4,9 @@ import { z } from "zod";
 import Client from "../models/Client";
 import type { AuthRequest } from "../middleware/auth";
 
-const canManage = (req: AuthRequest) => req.user?.role === "admin" || req.user?.role === "manager";
+// Admins and managers share one directory. Everyone else has a private one.
+const scope = (req: AuthRequest): Record<string, unknown> =>
+  req.user?.role === "admin" || req.user?.role === "manager" ? {} : { createdBy: req.user?.id };
 const statusEnum = z.enum(["active", "prospect", "inactive"]);
 
 const createSchema = z.object({
@@ -17,13 +19,9 @@ const createSchema = z.object({
 });
 const updateSchema = createSchema.partial();
 
-const deny = (res: Response) =>
-  res.status(403).json({ success: false, message: "Only admin or manager can manage clients" });
-
 export async function listClients(req: AuthRequest, res: Response): Promise<void> {
   try {
-    if (!canManage(req)) { deny(res); return; }
-    const clients = await Client.find().sort({ createdAt: -1 });
+    const clients = await Client.find(scope(req)).sort({ createdAt: -1 });
     res.status(200).json({ success: true, count: clients.length, clients });
   } catch (error: unknown) {
     console.error("client list failed", error);
@@ -33,7 +31,6 @@ export async function listClients(req: AuthRequest, res: Response): Promise<void
 
 export async function createClient(req: AuthRequest, res: Response): Promise<void> {
   try {
-    if (!canManage(req)) { deny(res); return; }
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, message: "Invalid client data", errors: parsed.error.flatten() });
@@ -49,7 +46,6 @@ export async function createClient(req: AuthRequest, res: Response): Promise<voi
 
 export async function updateClient(req: AuthRequest, res: Response): Promise<void> {
   try {
-    if (!canManage(req)) { deny(res); return; }
     const id = String(req.params.id);
     if (!mongoose.isValidObjectId(id)) {
       res.status(400).json({ success: false, message: "Invalid client id" });
@@ -60,7 +56,7 @@ export async function updateClient(req: AuthRequest, res: Response): Promise<voi
       res.status(400).json({ success: false, message: "Invalid client update", errors: parsed.error.flatten() });
       return;
     }
-    const client = await Client.findByIdAndUpdate(id, parsed.data, { new: true, runValidators: true });
+    const client = await Client.findOneAndUpdate({ _id: id, ...scope(req) }, parsed.data, { new: true, runValidators: true });
     if (!client) {
       res.status(404).json({ success: false, message: "Client not found" });
       return;
@@ -74,13 +70,12 @@ export async function updateClient(req: AuthRequest, res: Response): Promise<voi
 
 export async function deleteClient(req: AuthRequest, res: Response): Promise<void> {
   try {
-    if (!canManage(req)) { deny(res); return; }
     const id = String(req.params.id);
     if (!mongoose.isValidObjectId(id)) {
       res.status(400).json({ success: false, message: "Invalid client id" });
       return;
     }
-    const deleted = await Client.findByIdAndDelete(id);
+    const deleted = await Client.findOneAndDelete({ _id: id, ...scope(req) });
     if (!deleted) {
       res.status(404).json({ success: false, message: "Client not found" });
       return;

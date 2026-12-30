@@ -8,7 +8,6 @@ import {
   archiveProject
 } from "../controllers/project.controller";
 import { authenticateToken } from "../middleware/auth";
-import { authorizeRoles } from "../middleware/authorizeRoles";
 
 const router = Router();
 
@@ -16,7 +15,6 @@ router.use(authenticateToken);
 
 router.post(
   "/",
-  authorizeRoles("admin", "manager"),
   createProject
 );
 

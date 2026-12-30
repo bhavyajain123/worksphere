@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -6,10 +6,14 @@ import {
   signInWithEmailAndPassword,
   signOut,
   updateProfile,
+  type User as FirebaseUser,
 } from "firebase/auth";
 import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, Mail, User, Zap } from "lucide-react";
 import { auth } from "./firebase";
 import { api } from "./api";
+
+const sendVerification = (user: FirebaseUser) =>
+  sendEmailVerification(user).then(() => true, () => false);
 
 type Mode = "signin" | "signup" | "reset";
 
@@ -20,6 +24,7 @@ function friendlyError(err: any): string {
   if (code.includes("weak-password")) return "Password kam se kam 8 characters ka rakho";
   if (code.includes("invalid-email")) return "Email sahi nahi hai";
   if (code.includes("too-many-requests")) return "Bahut zyada koshish ho gayi. Thodi der baad try karo.";
+  if (code.includes("user-disabled")) return "Yeh account band kar diya gaya hai";
   if (code.includes("network")) return "Internet ya network problem hai";
   return err?.message || "Something went wrong";
 }
@@ -33,6 +38,14 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
+
+  // The free server sleeps when idle and takes up to a minute to start.
+  useEffect(() => {
+    if (!loading) { setSlow(false); return; }
+    const timer = window.setTimeout(() => setSlow(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   const switchMode = (next: Mode) => {
     setMode(next);
@@ -58,20 +71,30 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
         if (name.trim().length < 2) throw new Error("Name kam se kam 2 letters ka hona chahiye");
         if (password.length < 8) throw new Error("Password kam se kam 8 characters ka rakho");
         const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-        await updateProfile(cred.user, { displayName: name.trim() });
-        await sendEmailVerification(cred.user);
+        // The account exists from here on, so a failed email must not look like
+        // a failed signup.
+        await updateProfile(cred.user, { displayName: name.trim() }).catch(() => {});
+        const sent = await sendVerification(cred.user);
         await signOut(auth);
         setMode("signin");
         setPassword("");
-        setInfo("Account ban gaya hai, email se verification complete karo");
+        setInfo(
+          sent
+            ? `Account ban gaya hai. ${cleanEmail} par verification link bheja hai. Inbox aur Spam check karo, link kholo, phir sign in karo.`
+            : "Account ban gaya hai, par verification email nahi ja paya. Thodi der baad sign in karo, link dobara bhej denge."
+        );
         return;
       }
 
       const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
       if (!cred.user.emailVerified) {
-        await sendEmailVerification(cred.user).catch(() => {});
+        const sent = await sendVerification(cred.user);
         await signOut(auth);
-        throw new Error("Email verify nahi hui. Verification link dobara bhej diya hai, inbox (aur spam) check karo.");
+        throw new Error(
+          sent
+            ? "Email verify nahi hui. Verification link dobara bhej diya hai. Inbox aur Spam check karo, link kholo, phir sign in karo."
+            : "Email verify nahi hui. Pehle bheja hua link Inbox ya Spam mein kholo. Naya link kuch minute baad milega."
+        );
       }
 
       try {
@@ -99,7 +122,7 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
       ? "Kuch hi seconds mein apna account banao"
       : "Email daalo, hum reset link bhej denge";
   const buttonText = mode === "signin" ? "Sign in" : mode === "signup" ? "Sign up" : "Send reset link";
-  const loadingText = mode === "signin" ? "Signing in..." : mode === "signup" ? "Creating..." : "Sending...";
+  const loadingText = mode === "signin" ? slow ? "Server start ho raha hai (1 minute tak)..." : "Signing in..." : mode === "signup" ? "Creating..." : "Sending...";
 
   return (
     <div className="auth-page">
